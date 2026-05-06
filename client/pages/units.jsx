@@ -9,21 +9,37 @@ export default function Units() {
   const router = useRouter()
   const [landlord, setLandlord] = useState(null)
   const [units, setUnits] = useState([])
+  const [properties, setProperties] = useState([])
+  const [tenants, setTenants] = useState([])
   const [showModal, setShowModal] = useState(false)
   const [editingUnit, setEditingUnit] = useState(null)
   const [deleteId, setDeleteId] = useState(null)
   const [filterProperty, setFilterProperty] = useState("")
   const [filterStatus, setFilterStatus] = useState("")
+  const API_URL = "http://localhost:5555"
 
-  useEffect(() => {
-    const user = localStorage.getItem("landlord")
-    if (!user) {
-      router.push("/login")
-    } else {
-      setLandlord(JSON.parse(user))
-      setUnits(mockUnits)
-    }
-  }, [router])
+useEffect(() => {
+  const user = localStorage.getItem("landlord")
+  if (!user) {
+    router.push("/login")
+    return
+  }
+
+  setLandlord(JSON.parse(user))
+
+  fetch(`${API_URL}/units`)
+    .then((res) => res.json())
+    .then((data) => setUnits(data || []))
+
+  fetch(`${API_URL}/properties`)
+    .then((res) => res.json())
+    .then((data) => setProperties(data || []))
+
+  fetch(`${API_URL}/tenants`)
+    .then((res) => res.json())
+    .then((data) => setTenants(data || []))
+}, [router])
+
 
   const handleAddUnit = () => {
     setEditingUnit(null)
@@ -35,31 +51,65 @@ export default function Units() {
     setShowModal(true)
   }
 
-  const handleSaveUnit = (formData) => {
-    if (editingUnit) {
-      const index = mockUnits.findIndex((u) => u.id === editingUnit.id)
-      mockUnits[index] = { ...editingUnit, ...formData }
-      toast.success("Unit updated successfully!")
-    } else {
-      const newUnit = {
-        id: Math.max(...mockUnits.map((u) => u.id), 0) + 1,
-        ...formData,
-        created_at: new Date().toISOString(),
-      }
-      mockUnits.push(newUnit)
-      toast.success("Unit added successfully!")
-    }
-    setUnits([...mockUnits])
-    setShowModal(false)
+const handleSaveUnit = (formData) => {
+  const formDataToSend = new FormData()
+  formDataToSend.append('unit_number', formData.unit_number)
+  formDataToSend.append('rent_amount', formData.rent_amount)
+  formDataToSend.append('status', formData.status || 'vacant')
+  formDataToSend.append('property_id', formData.property_id)
+  formDataToSend.append('tenant_id', formData.tenant_id || '')
+  if (formData.move_in_date) formDataToSend.append('move_in_date', formData.move_in_date)
+  if (formData.move_out_date) formDataToSend.append('move_out_date', formData.move_out_date)
+
+  let url = API_URL + '/units'
+  let method = 'POST'
+  
+  if (editingUnit) {
+    url = `${API_URL}/units/${editingUnit.id}`
+    method = 'PUT'
   }
 
-  const handleDeleteUnit = (id) => {
-    const index = mockUnits.findIndex((u) => u.id === id)
-    mockUnits.splice(index, 1)
-    toast.success("Unit deleted successfully!")
-    setUnits([...mockUnits])
-    setDeleteId(null)
-  }
+  fetch(url, {
+    method,
+    body: formDataToSend,
+  })
+    .then(res => res.json())
+    .then(result => {
+      if (editingUnit) {
+        setUnits(units.map(u => 
+          u.id === editingUnit.id ? result.unit : u
+        ))
+        toast.success("Unit updated!")
+      } else {
+        setUnits([...units, result.unit])
+        toast.success("Unit added!")
+      }
+      setShowModal(false)
+    })
+    .catch(error => {
+      console.error("Save error:", error)
+      toast.error("Failed to save unit")
+    })
+}
+
+const handleDeleteUnit = (id) => {
+  fetch(`${API_URL}/units/${id}`, {
+    method: "DELETE",
+  })
+    .then(res => {
+      if (!res.ok) throw new Error("Delete failed")
+      return res.json()
+    })
+    .then(() => {
+      setUnits(units.filter((u) => u.id !== id))
+      setDeleteId(null)
+      toast.success("Unit deleted")
+    })
+    .catch(error => {
+      console.error("Delete error:", error)
+      toast.error("Failed to delete unit")
+    })
+}
 
   if (!landlord) return null
 
@@ -94,7 +144,7 @@ export default function Units() {
             className="px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             <option value="">All Properties</option>
-            {mockProperties.map((p) => (
+            {properties.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
               </option>
@@ -127,7 +177,7 @@ export default function Units() {
               </thead>
               <tbody>
                 {filteredUnits.map((unit) => {
-                  const property = mockProperties.find((p) => p.id === unit.property_id)
+                  const property = properties.find((p) => p.id === unit.property_id)
                   const tenant = unit.tenant_id ? mockTenants.find((t) => t.id === unit.tenant_id) : null
                   return (
                     <tr key={unit.id} className="border-b border-gray-200 hover:bg-gray-50">

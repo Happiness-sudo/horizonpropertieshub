@@ -4,27 +4,53 @@ import { useEffect, useState } from "react"
 import { useRouter } from "next/router"
 import Layout from "../components/Layout"
 import PaymentModal from "../components/PaymentModal"
-import { mockPayments, mockTenants } from "../lib/mockData"
 import { toast } from "react-toastify"
 
 export default function Payments() {
   const router = useRouter()
   const [landlord, setLandlord] = useState(null)
   const [payments, setPayments] = useState([])
+  const [tenants, setTenants] = useState([])
   const [showModal, setShowModal] = useState(false)
   const [editingPayment, setEditingPayment] = useState(null)
   const [deleteId, setDeleteId] = useState(null)
   const [filterStatus, setFilterStatus] = useState("")
 
-  useEffect(() => {
-    const user = localStorage.getItem("landlord")
-    if (!user) {
-      router.push("/login")
-    } else {
-      setLandlord(JSON.parse(user))
-      setPayments(mockPayments)
-    }
-  }, [router])
+  const API_URL = "http://localhost:5555"
+
+
+useEffect(() => {
+  const user = localStorage.getItem("landlord")
+  if (!user) {
+    router.push("/login")
+    return
+  }
+  
+  const userData = JSON.parse(user)
+  setLandlord(userData)
+  
+  // Fetch payments
+  fetch(`${API_URL}/payments`)
+    .then((res) => res.json())
+    .then((data) => {
+      console.log("Payments data:", data)
+      setPayments(data || [])
+    })
+    .catch((err) => {
+      console.error("Failed to fetch payments:", err)
+      toast.error("Failed to load payments")
+    })
+
+  // Fetch tenants
+  fetch(`${API_URL}/tenants`)
+    .then((res) => res.json())
+    .then((data) => setTenants(data || []))
+    .catch((err) => {
+      console.error("Failed to fetch tenants:", err)
+      toast.error("Failed to load tenants")
+    })
+}, [router])
+
 
   const handleAddPayment = () => {
     setEditingPayment(null)
@@ -36,30 +62,64 @@ export default function Payments() {
     setShowModal(true)
   }
 
-  const handleSavePayment = (formData) => {
-    if (editingPayment) {
-      const index = mockPayments.findIndex((p) => p.id === editingPayment.id)
-      mockPayments[index] = { ...editingPayment, ...formData }
-      toast.success("Payment updated successfully!")
-    } else {
-      const newPayment = {
-        id: Math.max(...mockPayments.map((p) => p.id), 0) + 1,
-        ...formData,
-      }
-      mockPayments.push(newPayment)
-      toast.success("Payment recorded successfully!")
-    }
-    setPayments([...mockPayments])
-    setShowModal(false)
+const handleSavePayment = (formData) => {
+  const formDataToSend = new FormData()
+  formDataToSend.append('tenant_id', formData.tenant_id)
+  formDataToSend.append('amount', formData.amount)
+  formDataToSend.append('mpesa_code', formData.mpesa_code || '')
+  formDataToSend.append('status', formData.status || 'pending')
+
+  let url = API_URL + '/payments'
+  let method = 'POST'
+  
+  if (editingPayment) {
+    url = `${API_URL}/payments/${editingPayment.id}`
+    method = 'PUT'
   }
 
-  const handleDeletePayment = (id) => {
-    const index = mockPayments.findIndex((p) => p.id === id)
-    mockPayments.splice(index, 1)
-    toast.success("Payment deleted successfully!")
-    setPayments([...mockPayments])
-    setDeleteId(null)
-  }
+  fetch(url, {
+    method,
+    body: formDataToSend,  
+  })
+    .then(res => res.json())
+    .then(result => {
+      if (editingPayment) {
+        setPayments(payments.map(p => 
+          p.id === editingPayment.id ? result.payment : p
+        ))
+        toast.success("Payment updated!")
+      } else {
+        setPayments([...payments, result.payment])
+        toast.success("Payment recorded!")
+      }
+      setShowModal(false)
+      setEditingPayment(null)
+    })
+    .catch(error => {
+      console.error("Save error:", error)
+      toast.error("Failed to save payment")
+    })
+}
+
+const handleDeletePayment = (id) => {
+  fetch(`${API_URL}/payments/${id}`, {
+    method: "DELETE",
+  })
+    .then(res => {
+      if (!res.ok) throw new Error("Delete failed")
+      return res.json()
+    })
+    .then(() => {
+      setPayments(payments.filter((p) => p.id !== id))
+      setDeleteId(null)
+      toast.success("Payment deleted")
+    })
+    .catch(error => {
+      console.error("Delete error:", error)
+      toast.error("Failed to delete payment")
+      setDeleteId(null)
+    })
+}
 
   if (!landlord) return null
 
@@ -120,7 +180,7 @@ export default function Payments() {
               </thead>
               <tbody>
                 {filteredPayments.map((payment) => {
-                  const tenant = mockTenants.find((t) => t.id === payment.tenant_id)
+                  const tenant = tenants.find((t) => t.id === payment.tenant_id)
                   return (
                     <tr key={payment.id} className="border-b border-gray-200 hover:bg-gray-50">
                       <td className="px-6 py-4 text-sm font-medium text-gray-900">{tenant?.name || "Unknown"}</td>

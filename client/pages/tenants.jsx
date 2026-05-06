@@ -2,26 +2,51 @@ import { useEffect, useState } from "react"
 import { useRouter } from "next/router"
 import Layout from "../components/Layout"
 import TenantModal from "../components/TenantModal"
-import { mockTenants, mockUnits } from "../lib/mockData"
 import { toast } from "react-toastify"
+
+const API_URL = "http://localhost:5555"
+
 
 export default function Tenants() {
   const router = useRouter()
+  const [units, setUnits] = useState([])
   const [landlord, setLandlord] = useState(null)
   const [tenants, setTenants] = useState([])
   const [showModal, setShowModal] = useState(false)
   const [editingTenant, setEditingTenant] = useState(null)
   const [deleteId, setDeleteId] = useState(null)
   const [searchQuery, setSearchQuery] = useState("")
+  const [loading, setLoading] = useState(true)
 
+  // Fetch all data
   useEffect(() => {
-    const user = localStorage.getItem("landlord")
-    if (!user) {
+    const storedLandlord = JSON.parse(localStorage.getItem("landlord"))
+    if (!storedLandlord) {
       router.push("/login")
-    } else {
-      setLandlord(JSON.parse(user))
-      setTenants(mockTenants)
+      return
     }
+
+    setLandlord(storedLandlord)
+    
+    fetch(`${API_URL}/tenants`)
+      .then(res => res.json())
+      .then(data => {
+        setTenants(data || [])
+        setLoading(false)
+      })
+      .catch(err => {
+        console.error("Tenants error:", err)
+        toast.error("Failed to load tenants")
+        setLoading(false)
+      })
+
+    fetch(`${API_URL}/units`)
+      .then(res => res.json())
+      .then(data => setUnits(data || []))
+      .catch(err => {
+        console.error("Units error:", err)
+        toast.error("Failed to load units")
+      })
   }, [router])
 
   const handleAddTenant = () => {
@@ -34,39 +59,77 @@ export default function Tenants() {
     setShowModal(true)
   }
 
+  // Save tenant (create or update)
   const handleSaveTenant = (formData) => {
-    if (editingTenant) {
-      const index = mockTenants.findIndex((t) => t.id === editingTenant.id)
-      mockTenants[index] = { ...editingTenant, ...formData }
-      toast.success("Tenant updated successfully!")
-    } else {
-      const newTenant = {
-        id: Math.max(...mockTenants.map((t) => t.id), 0) + 1,
-        ...formData,
-        created_at: new Date().toISOString(),
-      }
-      mockTenants.push(newTenant)
-      toast.success("Tenant added successfully!")
-    }
-    setTenants([...mockTenants])
-    setShowModal(false)
+    const method = editingTenant ? "PUT" : "POST"
+    const url = editingTenant
+      ? `${API_URL}/tenants/${editingTenant.id}`
+      : `${API_URL}/tenants`
+
+    const data = new FormData()
+    data.append("name", formData.name)
+    data.append("email", formData.email || "")
+    data.append("phone", formData.phone || "")
+    data.append("id_number", formData.id_number || "")
+
+    fetch(url, {
+      method,
+      body: data
+    })
+      .then(res => {
+        if (!res.ok) throw new Error("Request failed")
+        return res.json()
+      })
+      .then(result => {
+        console.log("Save result:", result)
+        
+        if (editingTenant) {
+          setTenants(tenants.map(t => 
+            t.id === editingTenant.id ? result.tenant : t
+          ))
+          toast.success("Tenant updated!")
+        } else {
+          setTenants([...tenants, result.tenant])
+          toast.success("Tenant added!")
+        }
+        
+        setShowModal(false)
+        setEditingTenant(null)
+      })
+      .catch(err => {
+        console.error("Save error:", err)
+        toast.error("Failed to save tenant")
+      })
   }
 
+  // Delete tenant
   const handleDeleteTenant = (id) => {
-    const index = mockTenants.findIndex((t) => t.id === id)
-    mockTenants.splice(index, 1)
-    toast.success("Tenant deleted successfully!")
-    setTenants([...mockTenants])
-    setDeleteId(null)
+    fetch(`${API_URL}/tenants/${id}`, { 
+      method: "DELETE" 
+    })
+      .then(res => {
+        if (!res.ok) throw new Error("Delete failed")
+        return res.json()
+      })
+      .then(() => {
+        setTenants(tenants.filter(t => t.id !== id))
+        setDeleteId(null)
+        toast.success("Tenant deleted!")
+      })
+      .catch(error => {
+        console.error("Delete error:", error)
+        toast.error("Failed to delete tenant")
+        setDeleteId(null)
+      })
   }
 
   if (!landlord) return null
 
-  const filteredTenants = tenants.filter(
-    (t) =>
-      t.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      t.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      t.phone.includes(searchQuery),
+  const query = (searchQuery || "").toLowerCase()
+  const filteredTenants = tenants.filter(t => 
+    (t.name || "").toLowerCase().includes(query) || 
+    (t.email || "").toLowerCase().includes(query) || 
+    (t.phone || "").includes(query)
   )
 
   return (
@@ -95,64 +158,95 @@ export default function Tenants() {
           />
         </div>
 
-        <div className="bg-white rounded-lg shadow overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="bg-gray-50 border-b border-gray-200">
-                <tr>
-                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">Name</th>
-                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">Email</th>
-                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">Phone</th>
-                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">ID Number</th>
-                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">Unit</th>
-                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredTenants.map((tenant) => {
-                  const unit = mockUnits.find((u) => u.tenant_id === tenant.id)
-                  return (
-                    <tr key={tenant.id} className="border-b border-gray-200 hover:bg-gray-50">
-                      <td className="px-6 py-4 text-sm font-medium text-gray-900">{tenant.name}</td>
-                      <td className="px-6 py-4 text-sm text-gray-600">{tenant.email}</td>
-                      <td className="px-6 py-4 text-sm text-gray-600">{tenant.phone}</td>
-                      <td className="px-6 py-4 text-sm text-gray-600">{tenant.id_number}</td>
-                      <td className="px-6 py-4 text-sm text-gray-600">{unit ? unit.unit_number : "Unassigned"}</td>
-                      <td className="px-6 py-4 text-sm space-x-2">
-                        <button
-                          onClick={() => handleEditTenant(tenant)}
-                          className="text-blue-600 hover:text-blue-800 font-medium"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          onClick={() => setDeleteId(tenant.id)}
-                          className="text-red-600 hover:text-red-800 font-medium"
-                        >
-                          Delete
-                        </button>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+        {loading ? (
+          <div className="text-center py-12">
+            <div className="inline-block h-8 w-8 animate-spin rounded-full border-4 border-solid border-blue-600 border-r-transparent"></div>
+            <p className="mt-4 text-gray-600">Loading tenants...</p>
           </div>
-        </div>
+        ) : filteredTenants.length === 0 ? (
+          <div className="bg-white rounded-lg shadow p-12 text-center">
+            <p className="text-gray-500 text-lg">No tenants found</p>
+            <button
+              onClick={handleAddTenant}
+              className="mt-4 text-blue-600 hover:text-blue-700 font-medium"
+            >
+              Add your first tenant
+            </button>
+          </div>
+        ) : (
+          <div className="bg-white rounded-lg shadow overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead className="bg-gray-50 border-b border-gray-200">
+                  <tr>
+                    <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">Name</th>
+                    <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">Email</th>
+                    <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">Phone</th>
+                    <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">ID Number</th>
+                    <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">Unit</th>
+                    <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredTenants.map((tenant) => {
+                    const unit = units.find((u) => u.tenant_id === tenant.id)
+                    return (
+                      <tr key={tenant.id} className="border-b border-gray-200 hover:bg-gray-50">
+                        <td className="px-6 py-4 text-sm font-medium text-gray-900">{tenant.name}</td>
+                        <td className="px-6 py-4 text-sm text-gray-600">{tenant.email || "-"}</td>
+                        <td className="px-6 py-4 text-sm text-gray-600">{tenant.phone || "-"}</td>
+                        <td className="px-6 py-4 text-sm text-gray-600">{tenant.id_number || "-"}</td>
+                        <td className="px-6 py-4 text-sm text-gray-600">
+                          {unit ? (
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                              {unit.unit_number}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800">
+                              Unassigned
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-6 py-4 text-sm space-x-2">
+                          <button
+                            onClick={() => handleEditTenant(tenant)}
+                            className="text-blue-600 hover:text-blue-800 font-medium"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            onClick={() => setDeleteId(tenant.id)}
+                            className="text-red-600 hover:text-red-800 font-medium"
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
         <TenantModal
           isOpen={showModal}
           tenant={editingTenant}
-          onClose={() => setShowModal(false)}
+          onClose={() => {
+            setShowModal(false)
+            setEditingTenant(null)
+          }}
           onSave={handleSaveTenant}
         />
 
         {deleteId && (
           <ConfirmModal
             title="Delete Tenant"
-            message="Are you sure you want to delete this tenant?"
+            message="Are you sure you want to delete this tenant? This action cannot be undone."
             onConfirm={() => handleDeleteTenant(deleteId)}
             onCancel={() => setDeleteId(null)}
+            onError={(error) => toast.error(error.message)}
           />
         )}
       </div>

@@ -2,37 +2,66 @@ import { useState } from "react"
 import { useRouter } from "next/router"
 import Link from "next/link"
 import { toast } from "react-toastify"
-import { mockLandlords } from "../lib/mockData"
+
 
 export default function Login() {
   const router = useRouter()
   const [formData, setFormData] = useState({ email: "", password: "" })
   const [loading, setLoading] = useState(false)
 
+  const API_URL = "http://localhost:5555" 
+  
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value })
   }
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
+    
+   
+    if (!formData.email || !formData.password) {
+      toast.error("Email and password are required")
+      return
+    }
+    
     setLoading(true)
 
-    setTimeout(() => {
-      const landlord = mockLandlords.find((l) => l.email === formData.email && l.password_hash === formData.password)
+    try {
 
-      if (landlord) {
+      const response = await fetch(`${API_URL}/login`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams(formData),
+      })
+
+      const data = await response.json()
+
+      if (response.ok) {
+        console.log("Login response:", data) 
+        
         localStorage.setItem(
           "landlord",
-          JSON.stringify({ id: landlord.id, name: landlord.name, email: landlord.email }),
+          JSON.stringify({
+            id: data.landlord?.id || data.id || 1, 
+            email: data.landlord?.email || formData.email,
+            name: data.landlord?.name || "Landlord",
+          })
         )
-        toast.success("Login successful!")
+        toast.success("Login successful")
         router.push("/dashboard")
       } else {
-        toast.error("Invalid email or password")
+        toast.error(data.error || "Login failed")
       }
-      setLoading(false)
-    }, 500)
+    } catch (error) {
+      console.error("Login error:", error)
+      toast.error("Server error")
+    }
+
+    setLoading(false)
   }
+
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center px-4">
